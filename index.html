@@ -123,8 +123,11 @@ pre{white-space:pre-wrap;background:var(--soft);border-radius:12px;padding:14px;
   <label class="f" for="prov">Proveedor o RFC (opcional)</label>
   <input id="prov" placeholder="Ej. Pemex Gonzalitos">
   <div id="fotoBox">
-    <label class="f" for="foto">Foto del ticket o factura</label>
-    <div class="photo"><img id="fotoPrev" alt="" hidden><input id="foto" type="file" accept="image/*" capture="environment"></div>
+    <label class="f">Comprobante (foto, imagen o PDF)</label>
+    <div class="photo"><img id="fotoPrev" alt="" hidden><span id="fotoNom" class="note" style="margin:0"></span></div>
+    <div class="btns" style="margin-top:8px"><label class="btn alt" for="fotoCam">Tomar foto</label><label class="btn alt" for="foto">Subir archivo</label></div>
+    <input id="fotoCam" type="file" accept="image/*" capture="environment" hidden>
+    <input id="foto" type="file" accept="image/*,application/pdf,.pdf" hidden>
   </div>
   <p class="note" id="fotoNote" hidden>Este navegador no permite guardar fotos.</p>
   <button class="btn full" id="guardar" type="submit">Guardar gasto</button>
@@ -204,7 +207,7 @@ const hoy=()=>iso(new Date());
 const largo=s=>{const d=pd(s);return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`};
 const corto=s=>{const d=pd(s);return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`};
 
-let gastos=[], cfg={nombre:'',empresa:'',tel:'',fondo:0,desde:''}, editId=null, fotoNueva=null, fotoId=null;
+let fotoTipo=null;let gastos=[], cfg={nombre:'',empresa:'',tel:'',fondo:0,desde:''}, editId=null, fotoNueva=null, fotoId=null;
 const LS='gastosOficina.v1';
 const lsLoad=()=>{try{const o=JSON.parse(localStorage.getItem(LS))||{};gastos=o.gastos||[];cfg={...cfg,...(o.cfg||{})}}catch(e){}};
 const lsSave=()=>{try{localStorage.setItem(LS,JSON.stringify({gastos,cfg}))}catch(e){}};
@@ -233,7 +236,7 @@ const ord=arr=>[...arr].sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.creado||0
 const suma=arr=>arr.reduce((s,g)=>s+(+g.monto||0),0);
 
 function item(g){
-  const img=g.foto?`<button class="ph" data-ver="${esc(g.foto)}" aria-label="Ver comprobante"><img data-foto="${esc(g.foto)}" alt=""></button>`:`<span class="ph">${g.comp==='Sin comprobante'?'—':'sin foto'}</span>`;
+  const img=g.foto?(g.fotoTipo==='pdf'?`<button class="ph" data-ver="${esc(g.foto)}" data-pdf="1" aria-label="Ver PDF">PDF</button>`:`<button class="ph" data-ver="${esc(g.foto)}" aria-label="Ver comprobante"><img data-foto="${esc(g.foto)}" alt=""></button>`):`<span class="ph">${g.comp==='Sin comprobante'?'—':'sin foto'}</span>`;
   return `<div class="it">${img}<div><div class="t">${esc(g.concepto)}</div><div class="m">${esc(g.cat)} · ${esc(g.pago)}${g.prov?' · '+esc(g.prov):''}</div></div>
   <div class="a"><b>${fmt(g.monto)}</b><span class="tag ${g.comp==='Sin comprobante'?'no':''}">${esc(g.comp)}</span>
   <div class="acts"><button data-edit="${esc(g.id)}">Editar</button><button class="del" data-del="${esc(g.id)}">Borrar</button></div></div></div>`}
@@ -276,7 +279,7 @@ function render(){
   const tel=(cfg.tel||'').replace(/\D/g,'');const num=tel.length===10?'52'+tel:tel;
   $('#waBtn').href=`https://wa.me/${num}?text=${encodeURIComponent(m)}`;
   const fotos=arr.filter(g=>g.foto).length;
-  $('#waNote').textContent=fotos?(puedeCompartir?`«Compartir con fotos» manda el texto y las ${fotos} fotos juntas.`:`Las ${fotos} fotos quedan guardadas aquí; el botón verde solo manda el texto.`):'';
+  $('#waNote').textContent=fotos?(puedeCompartir?`«Compartir con fotos» manda el texto y los ${fotos} comprobantes juntos.`:`Los ${fotos} comprobantes quedan guardadas aquí; el botón verde solo manda el texto.`):'';
 }
 
 // guardado
@@ -291,10 +294,12 @@ async function comprimir(file){
   c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
   return await new Promise(ok=>c.toBlob(ok,'image/jpeg',.72))}
 
-$('#foto').addEventListener('change',e=>{fotoNueva=e.target.files[0]||null;const p=$('#fotoPrev');if(fotoNueva){p.src=URL.createObjectURL(fotoNueva);p.hidden=false}else p.hidden=true});
+const esPdf=f=>f&&(f.type==='application/pdf'||/\.pdf$/i.test(f.name||''));
+['#foto','#fotoCam'].forEach(s=>$(s).addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;fotoNueva=f;const p=$('#fotoPrev');
+  if(esPdf(f)){p.hidden=true;$('#fotoNom').textContent='PDF: '+f.name}else{p.src=URL.createObjectURL(f);p.hidden=false;$('#fotoNom').textContent=''}}));
 
 function limpiar(){const f=$('#frm');const fe=$('#fecha').value,pa=val('pago');f.reset();$('#fecha').value=fe||hoy();setVal('pago',pa);
-  editId=null;fotoNueva=null;fotoId=null;$('#fotoPrev').hidden=true;$('#frmT').textContent='Nuevo gasto';$('#guardar').textContent='Guardar gasto';$('#cancelar').hidden=true}
+  editId=null;fotoNueva=null;fotoId=null;fotoTipo=null;$('#fotoPrev').hidden=true;$('#fotoNom').textContent='';$('#frmT').textContent='Nuevo gasto';$('#guardar').textContent='Guardar gasto';$('#cancelar').hidden=true}
 
 $('#frm').addEventListener('submit',async e=>{e.preventDefault();
   const monto=parseFloat($('#monto').value);if(!(monto>0)){toast('Escribe un monto mayor a cero');$('#monto').focus();return}
@@ -302,9 +307,9 @@ $('#frm').addEventListener('submit',async e=>{e.preventDefault();
   const btn=$('#guardar');btn.disabled=true;btn.textContent='Guardando…';
   try{
     let foto=fotoId;
-    if(fotoNueva&&fotosOk){try{const b=await comprimir(fotoNueva);const k='f'+nuevoId();await idb('put',k,b);foto=k}catch(err){toast('La foto no se pudo guardar; el gasto sí se guarda')}}
+    if(fotoNueva&&fotosOk){try{const pdf=esPdf(fotoNueva);if(pdf&&fotoNueva.size>15e6)throw 0;const b=pdf?fotoNueva:await comprimir(fotoNueva);const k='f'+nuevoId();await idb('put',k,b);foto=k;fotoTipo=pdf?'pdf':'img'}catch(err){toast('El comprobante no se pudo guardar; el gasto sí se guarda')}}
     const prev=gastos.find(g=>g.id===editId);
-    const g={id:editId||nuevoId(),fecha:$('#fecha').value||hoy(),monto:Math.round(monto*100)/100,concepto,cat:val('cat'),pago:val('pago'),comp:val('comp'),prov:$('#prov').value.trim(),foto:foto||null,creado:prev?.creado||Date.now(),tipo:'gasto'};
+    const g={id:editId||nuevoId(),fecha:$('#fecha').value||hoy(),monto:Math.round(monto*100)/100,concepto,cat:val('cat'),pago:val('pago'),comp:val('comp'),prov:$('#prov').value.trim(),foto:foto||null,fotoTipo:foto?(fotoTipo||prev?.fotoTipo||'img'):null,creado:prev?.creado||Date.now(),tipo:'gasto'};
     gastos=[...gastos.filter(x=>x.id!==g.id),g];render();await persist(g);
     toast(editId?'Cambios guardados':'Gasto guardado');limpiar();
   }catch(err){toast('No se pudo guardar, intenta de nuevo')}
@@ -313,11 +318,12 @@ $('#cancelar').addEventListener('click',limpiar);
 
 document.addEventListener('click',e=>{
   const ed=e.target.closest('[data-edit]'),de=e.target.closest('[data-del]'),ve=e.target.closest('[data-ver]');
-  if(ed){const g=gastos.find(x=>x.id===ed.dataset.edit);if(!g)return;editId=g.id;fotoId=g.foto;fotoNueva=null;
+  if(ed){const g=gastos.find(x=>x.id===ed.dataset.edit);if(!g)return;editId=g.id;fotoId=g.foto;fotoTipo=g.fotoTipo||null;fotoNueva=null;$('#fotoNom').textContent=g.fotoTipo==='pdf'?'PDF guardado':'';
     $('#monto').value=g.monto;$('#fecha').value=g.fecha;$('#concepto').value=g.concepto;$('#prov').value=g.prov||'';setVal('cat',g.cat);setVal('pago',g.pago);setVal('comp',g.comp);
-    const p=$('#fotoPrev');if(g.foto){urlFoto(g.foto).then(u=>{if(u){p.src=u;p.hidden=false}});}else p.hidden=true;
+    const p=$('#fotoPrev');if(g.foto&&g.fotoTipo!=='pdf'){urlFoto(g.foto).then(u=>{if(u){p.src=u;p.hidden=false}});}else p.hidden=true;
     $('#frmT').textContent='Editar gasto';$('#guardar').textContent='Guardar cambios';$('#cancelar').hidden=false;tab('reg');scrollTo({top:0,behavior:'smooth'})}
   if(de){if(de.dataset.ok){borrar(de.dataset.del)}else{de.dataset.ok=1;de.textContent='¿Seguro? Borrar';setTimeout(()=>{if(de.isConnected){delete de.dataset.ok;de.textContent='Borrar'}},3500)}}
+  if(ve&&ve.dataset.pdf){urlFoto(ve.dataset.ver).then(u=>{if(!u)return toast('Archivo no disponible');const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()});return}
   if(ve){const o=$('#ov');urlFoto(ve.dataset.ver).then(u=>{if(u){o.querySelector('img').src=u;o.classList.add('on')}else toast('Foto no disponible')})}
 });
 $('#ov').addEventListener('click',()=>$('#ov').classList.remove('on'));
@@ -348,7 +354,7 @@ function bajar(nombre,txt,tipo){const u=URL.createObjectURL(new Blob([txt],{type
 const puedeCompartir=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[new File([''],'a.jpg',{type:'image/jpeg'})]}));
 $('#shareBtn').hidden=!puedeCompartir;
 $('#shareBtn').addEventListener('click',async()=>{const r=rangoDe('rep');const arr=gastos.filter(g=>enRango(g,r));const files=[];
-  for(const g of arr.filter(g=>g.foto)){try{const b=await idb('get',g.foto);if(b)files.push(new File([b],`${g.fecha}_${g.concepto.replace(/[^\wáéíóúñ ]/gi,'').slice(0,30)}.jpg`,{type:'image/jpeg'}))}catch(e){}}
+  for(const g of arr.filter(g=>g.foto)){try{const b=await idb('get',g.foto);if(b){const pdf=g.fotoTipo==='pdf';files.push(new File([b],`${g.fecha}_${g.concepto.replace(/[^\wáéíóúñ ]/gi,'').slice(0,30)}.${pdf?'pdf':'jpg'}`,{type:pdf?'application/pdf':'image/jpeg'}))}}catch(e){}}
   const texto=$('#msg').textContent;
   try{try{await navigator.clipboard.writeText(texto)}catch(e){}
     await navigator.share(files.length&&navigator.canShare({files})?{files,text:texto}:{text:texto});
